@@ -1,0 +1,10 @@
+{
+  "customers": 7043,
+  "churn_rate": 0.23214539258838562,
+  "test_auc": 0.7387122149124471,
+  "target_customers": 2378,
+  "total_revenue_at_risk_gbp": 1218489.4642600494,
+  "target_net_value_gbp": 95572.92714955795,
+  "top_decile_lift": 2.3951729672284037,
+  "source_file": "telco_churn_demo.csv"
+}

@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from src.analyse_retention import clean_and_validate
+from src.analyse_retention import clean_and_validate, prepare_matrix
 
 
 def valid_customer():
@@ -31,3 +31,24 @@ def test_invalid_churn_label_is_rejected():
     with pytest.raises(ValueError, match="Yes or No"):
         clean_and_validate(pd.DataFrame([row]))
 
+
+def test_holdout_preprocessing_reuses_training_schema_and_statistics():
+    first = valid_customer()
+    second = {**valid_customer(), "customerID": "A-2", "tenure": 24, "MonthlyCharges": 80}
+    training = pd.DataFrame([first, second])
+    train_matrix, columns, means, scales = prepare_matrix(training)
+
+    holdout = pd.DataFrame(
+        [{**valid_customer(), "customerID": "A-3", "Contract": "Unseen", "tenure": 60}]
+    )
+    holdout_matrix, holdout_columns, holdout_means, holdout_scales = prepare_matrix(
+        holdout, columns=columns, means=means, scales=scales
+    )
+
+    assert holdout_columns.equals(columns)
+    assert holdout_matrix.columns.equals(train_matrix.columns)
+    assert holdout_means.equals(means)
+    assert holdout_scales.equals(scales)
+    assert holdout_matrix.iloc[0]["tenure"] == pytest.approx(
+        (60 - means["tenure"]) / scales["tenure"]
+    )

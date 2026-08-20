@@ -53,13 +53,18 @@ def clean_and_validate(df: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-def prepare_matrix(df: pd.DataFrame):
+def prepare_matrix(df: pd.DataFrame, columns=None, means=None, scales=None):
     matrix = pd.get_dummies(df[FEATURES], drop_first=True, dtype=float)
     numeric = ["SeniorCitizen", "tenure", "MonthlyCharges"]
-    means = matrix[numeric].mean()
-    scales = matrix[numeric].std().replace(0, 1)
+    if columns is None:
+        columns = matrix.columns
+    matrix = matrix.reindex(columns=columns, fill_value=0.0)
+    if means is None:
+        means = matrix[numeric].mean()
+    if scales is None:
+        scales = matrix[numeric].std().replace(0, 1).fillna(1)
     matrix[numeric] = (matrix[numeric] - means) / scales
-    return matrix, means, scales
+    return matrix, columns, means, scales
 
 
 def sigmoid(values):
@@ -138,17 +143,23 @@ def main():
     source = locate_input()
     df = clean_and_validate(pd.read_csv(source))
     df["churn_flag"] = (df["Churn"] == "Yes").astype(int)
-    matrix, _, _ = prepare_matrix(df)
     y = df["churn_flag"].to_numpy()
 
     rng = np.random.default_rng(42)
     indices = rng.permutation(len(df))
     split = int(len(df) * 0.70)
     train, test = indices[:split], indices[split:]
-    beta = fit_logistic(matrix.iloc[train].to_numpy(), y[train])
-    test_probability = predict(beta, matrix.iloc[test].to_numpy())
+    train_matrix, model_columns, means, scales = prepare_matrix(df.iloc[train])
+    test_matrix, _, _, _ = prepare_matrix(
+        df.iloc[test], columns=model_columns, means=means, scales=scales
+    )
+    full_matrix, _, _, _ = prepare_matrix(
+        df, columns=model_columns, means=means, scales=scales
+    )
+    beta = fit_logistic(train_matrix.to_numpy(), y[train])
+    test_probability = predict(beta, test_matrix.to_numpy())
     model_auc = auc_score(y[test], test_probability)
-    df["churn_probability"] = predict(beta, matrix.to_numpy())
+    df["churn_probability"] = predict(beta, full_matrix.to_numpy())
 
     df["annual_revenue_gbp"] = df["MonthlyCharges"] * 12
     df["expected_revenue_at_risk_gbp"] = df["churn_probability"] * df["annual_revenue_gbp"]
@@ -171,7 +182,7 @@ def main():
     baseline = df["churn_flag"].mean()
     deciles["lift_vs_average"] = deciles["actual_churn_rate"] / baseline
 
-    drivers = pd.DataFrame({"feature": ["intercept"] + matrix.columns.tolist(), "coefficient": beta})
+    drivers = pd.DataFrame({"feature": ["intercept"] + model_columns.tolist(), "coefficient": beta})
     drivers["absolute_importance"] = drivers["coefficient"].abs()
     drivers = drivers.sort_values("absolute_importance", ascending=False)
     queue = df[df["recommended_action"] == "Target with retention offer"].sort_values(
@@ -223,4 +234,3 @@ The targeting economics assume a 25% save rate and GBP 50 contact-and-offer cost
 
 if __name__ == "__main__":
     main()
-
